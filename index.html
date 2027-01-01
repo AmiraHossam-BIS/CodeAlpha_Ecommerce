@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple E-commerce Store</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f5f6fa; color: #222; }
+  header { background: #1f2937; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  header a { color: #fff; margin-left: 16px; text-decoration: none; }
+  .brand { font-weight: bold; font-size: 20px; }
+  main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .card { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .icon { font-size: 56px; text-align: center; }
+  .price { color: #059669; font-weight: bold; font-size: 18px; }
+  button { background: #2563eb; color: #fff; border: 0; padding: 9px 14px; border-radius: 6px; cursor: pointer; }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  button.danger { background: #dc2626; }
+  input, textarea { width: 100%; padding: 9px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  td, th { padding: 10px; border-bottom: 1px solid #eee; text-align: left; }
+  .msg { padding: 10px; border-radius: 6px; margin: 10px 0; }
+  .msg.error { background: #fee2e2; color: #991b1b; }
+  .msg.ok { background: #dcfce7; color: #166534; }
+  .box { background: #fff; padding: 20px; border-radius: 10px; max-width: 420px; margin: auto; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .row { display: flex; gap: 10px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">🛒 Simple Store</span>
+  <nav id="nav"></nav>
+</header>
+<main id="app"></main>
+
+<script>
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const money = n => '$' + Number(n).toFixed(2);
+const getCart = () => JSON.parse(localStorage.getItem('cart') || '[]');
+const setCart = c => localStorage.setItem('cart', JSON.stringify(c));
+const getToken = () => localStorage.getItem('token');
+
+async function api(url, opts = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (getToken()) headers.Authorization = 'Bearer ' + getToken();
+  const res = await fetch(url, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function renderNav() {
+  const count = getCart().reduce((s, i) => s + i.qty, 0);
+  $('#nav').innerHTML = `
+    <a href="#/">Shop</a>
+    <a href="#/cart">Cart (${count})</a>
+    ${getToken() ? '<a href="#/orders">My Orders</a><a href="#/logout">Logout</a>' : '<a href="#/login">Login</a>'}`;
+}
+
+function addToCart(id, qty = 1) {
+  const cart = getCart();
+  const item = cart.find(i => i.productId === id);
+  if (item) item.qty += qty; else cart.push({ productId: id, qty });
+  setCart(cart);
+  renderNav();
+  alert('Added to cart ✔');
+}
+
+function changeQty(id, qty) {
+  let cart = getCart();
+  cart = qty < 1 ? cart.filter(i => i.productId !== id) : cart.map(i => i.productId === id ? { ...i, qty } : i);
+  setCart(cart);
+  route();
+}
+
+async function shop() {
+  const products = await api('/api/products');
+  app.innerHTML = `<h2>Products</h2><div class="grid">${products.map(p => `
+    <div class="card">
+      <div class="icon">${p.icon}</div>
+      <h3><a href="#/product/${p.id}">${p.name}</a></h3>
+      <div class="price">${money(p.price)}</div>
+      <p>${p.stock > 0 ? 'In stock: ' + p.stock : 'Out of stock'}</p>
+      <button onclick="addToCart(${p.id})" ${p.stock ? '' : 'disabled'}>Add to cart</button>
+    </div>`).join('')}</div>`;
+}
+
+async function product(id) {
+  const p = await api('/api/products/' + id);
+  app.innerHTML = `<div class="card">
+    <div class="icon">${p.icon}</div>
+    <h2>${p.name}</h2>
+    <p>${p.description}</p>
+    <div class="price">${money(p.price)}</div>
+    <p>Stock: ${p.stock}</p>
+    <div class="row">
+      <input id="qty" type="number" value="1" min="1" max="${p.stock}" style="width:90px;margin:0">
+      <button onclick="addToCart(${p.id}, +$('#qty').value)">Add to cart</button>
+    </div>
+    <p><a href="#/">← Back to shop</a></p>
+  </div>`;
+}
+
+async function cart() {
+  const items = getCart();
+  if (!items.length) { app.innerHTML = '<p>Your cart is empty. <a href="#/">Start shopping</a></p>'; return; }
+  const products = await api('/api/products');
+  let total = 0;
+  const rows = items.map(item => {
+    const p = products.find(x => x.id === item.productId);
+    const sub = p.price * item.qty;
+    total += sub;
+    return `<tr>
+      <td>${p.icon} ${p.name}</td>
+      <td>${money(p.price)}</td>
+      <td><input type="number" min="1" max="${p.stock}" value="${item.qty}" style="width:70px;margin:0" onchange="changeQty(${p.id}, +this.value)"></td>
+      <td>${money(sub)}</td>
+      <td><button class="danger" onclick="changeQty(${p.id}, 0)">Remove</button></td>
+    </tr>`;
+  }).join('');
+  app.innerHTML = `
+    <h2>Shopping Cart</h2>
+    <table><tr><th>Product</th><th>Price</th><th>Qty</th><th>Subtotal</th><th></th></tr>${rows}</table>
+    <h3>Total: ${money(total)}</h3>
+    <div class="card">
+      <h3>Checkout</h3>
+      <label>Delivery address</label>
+      <textarea id="address" rows="3" placeholder="Street, city, country"></textarea>
+      <button onclick="checkout()">Place order</button>
+      <div id="msg"></div>
+    </div>`;
+}
+
+async function checkout() {
+  if (!getToken()) { location.hash = '#/login'; return; }
+  const msg = $('#msg');
+  try {
+    const order = await api('/api/orders', { method: 'POST', body: { items: getCart(), address: $('#address').value } });
+    setCart([]);
+    renderNav();
+    msg.innerHTML = `<div class="msg ok">Order #${order.id} placed! Total: ${money(order.total)}</div>`;
+  } catch (e) {
+    msg.innerHTML = `<div class="msg error">${e.message}</div>`;
+  }
+}
+
+function login(mode = 'login') {
+  const reg = mode === 'register';
+  app.innerHTML = `<div class="box">
+    <h2>${reg ? 'Create account' : 'Login'}</h2>
+    ${reg ? '<label>Name</label><input id="name">' : ''}
+    <label>Email</label><input id="email" type="email">
+    <label>Password</label><input id="password" type="password">
+    <button onclick="submitAuth('${mode}')">${reg ? 'Register' : 'Login'}</button>
+    <p><a href="#" onclick="login('${reg ? 'login' : 'register'}'); return false;">${reg ? 'I already have an account' : 'Create a new account'}</a></p>
+  </div>`;
+}
+
+async function submitAuth(mode) {
+  try {
+    const body = { email: $('#email').value, password: $('#password').value };
+    if (mode === 'register') body.name = $('#name').value;
+    const data = await api('/api/auth/' + mode, { method: 'POST', body });
+    localStorage.setItem('token', data.token);
+    location.hash = '#/';
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function orders() {
+  if (!getToken()) { location.hash = '#/login'; return; }
+  const list = await api('/api/orders');
+  app.innerHTML = '<h2>My Orders</h2>' + (list.length ? list.map(o => `
+    <div class="card" style="margin-bottom:12px">
+      <b>Order #${o.id}</b> · ${new Date(o.createdAt).toLocaleString()}<br>
+      ${o.items.map(i => `${i.qty} × ${i.name}`).join(', ')}<br>
+      Total: <b>${money(o.total)}</b> · Status: ${o.status}
+    </div>`).join('') : '<p>No orders yet.</p>');
+}
+
+const routes = {
+  '': shop,
+  cart,
+  login: () => login('login'),
+  orders,
+  logout: () => { localStorage.removeItem('token'); location.hash = '#/login'; }
+};
+
+async function route() {
+  renderNav();
+  const [page = '', id] = location.hash.replace(/^#\/?/, '').split('/');
+  try {
+    if (page === 'product') await product(id);
+    else if (routes[page]) await routes[page]();
+    else app.innerHTML = '<p>Page not found</p>';
+  } catch (e) {
+    app.innerHTML = `<p style="color:red">${e.message}</p>`;
+  }
+}
+
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>
